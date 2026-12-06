@@ -154,6 +154,11 @@ def _pack(blocks, icon):
     return messages
 
 
+def alert_due(new_keys, open_state, last_sent, now):
+    """Push for a new finding at once, repeat standing ones daily, and never re-push because one cleared."""
+    return bool(open_state) and (bool(new_keys) or now - (last_sent or 0) >= 86400)
+
+
 def alert_messages(open_state, new_keys, now):
     """Every open finding, new ones first; older ones carry how long they have been open."""
     order = list(new_keys) + [k for k in open_state if k not in new_keys]

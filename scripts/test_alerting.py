@@ -106,6 +106,22 @@ class MessageTest(unittest.TestCase):
         self.assertEqual(al.fyi_messages([]), [])
 
 
+class AlertDueTest(unittest.TestCase):
+    def test_new_finding_alerts_now(self):
+        self.assertTrue(al.alert_due(["k"], {"k": {}}, last_sent=DAY, now=DAY + 60))
+
+    def test_standing_findings_repeat_daily(self):
+        self.assertFalse(al.alert_due([], {"k": {}}, last_sent=0, now=DAY - 1))
+        self.assertTrue(al.alert_due([], {"k": {}}, last_sent=0, now=DAY))
+
+    def test_one_clearing_does_not_push_the_rest_again(self):
+        # Two open, one resolved: the resolution goes to #fyi; #alerts stays quiet.
+        self.assertFalse(al.alert_due([], {"k": {}}, last_sent=DAY, now=DAY + 900))
+
+    def test_nothing_open_never_alerts(self):
+        self.assertFalse(al.alert_due([], {}, last_sent=0, now=10 * DAY))
+
+
 class WebhookTest(unittest.TestCase):
     def env(self, text):
         f = tempfile.NamedTemporaryFile("w", suffix=".env", delete=False)

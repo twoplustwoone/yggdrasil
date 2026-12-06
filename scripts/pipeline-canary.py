@@ -15,7 +15,7 @@ import http.cookiejar, json, sqlite3, subprocess, sys, time, urllib.request, url
 import fcntl, hashlib, os, tempfile
 from tracker_health import (QBM_DIGEST, STALE_SECONDS, acknowledge, advance,
     config_problems, initial_state, last_scan, load_state, observations,
-    pipeline_signature, port_forward_problem, private_torrent, sanitize, save_state)
+    port_forward_problem, private_torrent, sanitize, save_state)
 from datetime import datetime, timezone
 from host_checks import (PROGRAM_DIRS, backup_problem, backup_running, foreign_process, plex_update_problem,
     release_update_problem)
@@ -529,10 +529,8 @@ def maybe_weekly_summary(hooks, ok):
     print("weekly summary sent")
 
 now = time.time()
-signature = pipeline_signature(findings)
-pipeline_due = (signature != monitor_state.get("pipeline_signature") or
-    findings and now - monitor_state.get("pipeline_sent", 0) >= 86400)
 open_state, new_keys, cleared = alerting.track_open(monitor_state.get("pipeline_open"), findings, now)
+pipeline_due = alerting.alert_due(new_keys, open_state, monitor_state.get("pipeline_sent"), now)
 # Tracker recoveries and seeding retirements are news; every other tracker event needs the user.
 alert_events = [(k, b) for k, b in tracker_events if not k.startswith("recovery:")]
 fyi_events = [(k, sanitize(b, 400)) for k, b in tracker_events if k.startswith("recovery:")] + retirement_events
@@ -548,10 +546,9 @@ if not REPORT_ONLY:
     # Each step acknowledges only what it delivered; a failure stops the rest and fails the heartbeat.
     try:
         hooks = alerting.webhooks(ENV_FILE)
-        if findings and pipeline_due:
-            send(hooks, "alerts", alerting.alert_messages(open_state, new_keys, now))
         if pipeline_due:
-            monitor_state["pipeline_signature"], monitor_state["pipeline_sent"] = signature, now
+            send(hooks, "alerts", alerting.alert_messages(open_state, new_keys, now))
+            monitor_state["pipeline_sent"] = now
         resolved = alerting.resolved_message(cleared, now)
         if resolved:
             send(hooks, "fyi", [resolved])
