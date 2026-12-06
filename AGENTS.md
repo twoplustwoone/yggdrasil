@@ -114,8 +114,23 @@ not appearance.
 
 ## Monitoring
 
-Failures are routed to Discord via a webhook shared by Uptime Kuma and the arr
-apps. `scripts/pipeline-canary.py` runs every 15 minutes and reports what liveness
+Discord has two channels, and the sender name says which:
+
+- **#alerts**, sender **Heimdall**, push on: things that need the user. Uptime
+  Kuma (notification 1), the arr apps' "Discord - Health Alerts" connection, and
+  the canary's findings and tracker incidents.
+- **#fyi**, sender **Ratatoskr**, muted: news. Watchtower, arr "health restored"
+  ("Discord - FYI"), and the canary's resolved findings, tracker recoveries,
+  retirements, automatic repairs and weekly check-in.
+
+The webhooks are `DISCORD_ALERTS_WEBHOOK` and `DISCORD_FYI_WEBHOOK` in `.env`;
+Watchtower's `WATCHTOWER_NOTIFICATION_URL` is the #fyi hook in shoutrrr form.
+`scripts/setup-alerting.py` re-applies the arr connections idempotently. A canary
+message's first line is what a phone shows, so it names the problem; the rule
+table in `scripts/alerting.py` adds the specifics and the fix. A finding no rule
+matches is posted verbatim, so add a rule when you add a check.
+
+`scripts/pipeline-canary.py` runs every 15 minutes and reports what liveness
 checks structurally cannot: everything green while nothing is delivered. It
 heartbeats an Uptime Kuma push monitor on every run, so its own death is
 detectable.
@@ -124,6 +139,17 @@ The service runs **copies** in the home folder (`/home/twoplustwoone/pipeline-ca
 and the modules it imports), not the checkout, so `git pull` alone deploys nothing.
 After pulling, copy each changed script over its home copy, e.g.
 `install -m 644 ~/yggdrasil/scripts/host_checks.py ~/host_checks.py`.
+
+The canary **repairs a lost VPN forwarded port itself** (`scripts/port_repair.py`).
+When PIA's bind call fails, gluetun never retries, and the port stayed gone for 11
+days (Nov 12–23 2026). The first run that sees the problem waits. The second
+reconnects the VPN through gluetun's control API (`PUT /v1/vpn/status`, via
+`docker exec gluetun wget`), which keeps qBittorrent's network namespace. The third
+restarts gluetun, then qBittorrent. Only after that does it alert. Each tier runs
+at most once per 6 hours, and each waits up to 10 minutes, because PIA can take 8
+or more minutes to accept a connection. After gluetun v3.40 the control API needs
+an auth config. Until one exists, a refused call counts as a failed reconnect, and
+the restart tier still works.
 
 The canary also looks for intrusion tells (`scripts/host_checks.py`). It flags:
 
