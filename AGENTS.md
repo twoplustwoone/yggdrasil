@@ -151,6 +151,14 @@ or more minutes to accept a connection. After gluetun v3.40 the control API need
 an auth config. Until one exists, a refused call counts as a failed reconnect, and
 the restart tier still works.
 
+Any reconnect, whether automatic or manual, depends on gluetun's PIA server list
+(`/home/pi/docker-configs/gluetun/servers.json`). Its built-in updater hung after
+one run on 2026-10-30, and by Dec 6 a reconnect cycled through dead servers. Check
+the file's date before blaming PIA. You can't refresh it with `docker exec` while
+the VPN is down, because the kill switch blocks the download. Refresh it from a
+one-off container, then restart gluetun and then qBittorrent:
+`docker run --rm -v /home/pi/docker-configs/gluetun:/gluetun <gluetun image> update -enduser -minratio 0.5 -providers "private internet access"`.
+
 The canary also looks for intrusion tells (`scripts/host_checks.py`). It flags:
 
 - any process in the exposed containers running from outside a root-owned program folder
