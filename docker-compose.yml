@@ -560,10 +560,17 @@ services:
     profiles: ["advanced"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - ./watchtower/notification.tmpl:/notification.tmpl:ro
     environment:
       - TZ=${TZ}
       - WATCHTOWER_NOTIFICATIONS=shoutrrr
+      # The #fyi webhook, with ?username=Ratatoskr&splitlines=no (one message, not one embed per line).
       - WATCHTOWER_NOTIFICATION_URL=${WATCHTOWER_NOTIFICATION_URL}
+      # Only updated and failed containers; the default report listed all 24 as
+      # "Fresh" with digests. Empty output sends nothing, so quiet days are silent.
+      - WATCHTOWER_NOTIFICATION_TEMPLATE_FILE=/notification.tmpl
+      - WATCHTOWER_NOTIFICATION_SKIP_TITLE=true
+      - WATCHTOWER_NOTIFICATIONS_HOSTNAME=yggdrasil
       - WATCHTOWER_CLEANUP=true
       - WATCHTOWER_INCLUDE_STOPPED=false
       - WATCHTOWER_REVIVE_STOPPED=false

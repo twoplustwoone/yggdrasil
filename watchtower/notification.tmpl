@@ -1,0 +1,11 @@
+{{- /* Posted to #fyi as Ratatoskr. Empty output sends nothing, so quiet days stay quiet. */ -}}
+{{- with .Report -}}
+{{- if or .Updated .Failed -}}
+{{- range .Updated }}Updated {{ .Name }} automatically
+{{ end -}}
+{{- range .Failed }}🔴 Update failed for {{ .Name }}: {{ .Error }}
+{{ end -}}
+{{- if .Stale }}{{ len .Stale }} other image(s) have updates waiting for a manual pull: {{ range .Stale }}{{ .Name }} {{ end }}
+{{ end -}}
+{{- end -}}
+{{- end -}}
