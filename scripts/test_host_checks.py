@@ -97,4 +97,24 @@ class BackupTest(unittest.TestCase):
         self.assertFalse(hc.backup_running("inactive", self.now - 600, self.now))
 
 
+class ServerListTest(unittest.TestCase):
+    now = 1_800_000_000
+    day = 86400
+
+    def test_refresh_due_weekly_and_retried_every_six_hours(self):
+        self.assertFalse(hc.server_list_refresh_due(self.now - 6 * self.day, None, self.now))
+        self.assertTrue(hc.server_list_refresh_due(self.now - 7 * self.day - 1, None, self.now))
+        self.assertFalse(hc.server_list_refresh_due(self.now - 8 * self.day, self.now - 3600, self.now))
+        self.assertTrue(hc.server_list_refresh_due(self.now - 8 * self.day, self.now - 6 * 3600, self.now))
+
+    def test_stale_list_is_flagged_once_refresh_has_failed_for_days(self):
+        # 2026-12-06: a list last written Oct 30 made every reconnect cycle through dead servers.
+        self.assertIsNone(hc.server_list_problem(self.now - 9 * self.day, self.now))
+        self.assertEqual(hc.server_list_problem(self.now - 37 * self.day, self.now),
+                         "VPN server list is 37 days old: the weekly refresh is failing")
+
+    def test_missing_list_is_flagged(self):
+        self.assertIn("missing", hc.server_list_problem(None, self.now))
+
+
 if __name__ == "__main__": unittest.main()

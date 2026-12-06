@@ -500,6 +500,7 @@ class TrackerTests(unittest.TestCase):
                 return json.dumps(['image@'+h.QBM_DIGEST]).encode()
             if tuple(args[0:3]) == ('docker','inspect','plex'): return b'lscr.io/linuxserver/plex:latest sha256:plex'
             if tuple(args[0:3]) == ('docker','inspect','jellyfin'): return b'jellyfin/jellyfin:latest sha256:jellyfin'
+            if tuple(args[0:3]) == ('docker','inspect','gluetun'): return ('qmcgaw/gluetun:x ' + gluetun_dir).encode()
             if tuple(args[0:2]) == ('docker','top'): return b'PID\n'
             if args[0] == 'systemctl':
                 return ('Result=success\nExecMainExitTimestamp=@%d\n' % time.time()).encode()
@@ -512,6 +513,8 @@ class TrackerTests(unittest.TestCase):
             raise AssertionError(args)
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
+            gluetun_dir = str(root)
+            (root/'servers.json').touch()  # fresh: no refresh, no finding
             env = root/'env'; env.write_text('QBITTORRENT_USER=test\nQBITTORRENT_PASS=test\n'
                 'DISCORD_ALERTS_WEBHOOK=https://discord.com/api/webhooks/1/a\nDISCORD_FYI_WEBHOOK=https://discord.com/api/webhooks/2/b\n')
             state = root/'state'; h.save_state(str(state), h.initial_state())

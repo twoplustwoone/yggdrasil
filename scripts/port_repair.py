@@ -25,6 +25,14 @@ COMMANDS = {
 }
 
 
+def refresh_command(image, data_dir):
+    """Refresh gluetun's PIA server list from a one-off container beside it, not inside
+    it: in gluetun's namespace the kill switch blocks the download while the VPN is down.
+    -minratio 0.5 because PIA shrank from 525 to 378 servers and 0.8 refused the real list."""
+    return ["docker", "run", "--rm", "-v", data_dir + ":/gluetun", image,
+            "update", "-enduser", "-minratio", "0.5", "-providers", "private internet access"]
+
+
 def decide(state, problem, now):
     """(new_state, action); action is ok, wait, reconnect, restart or alert."""
     state = dict(state or {})

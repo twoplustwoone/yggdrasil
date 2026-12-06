@@ -18,11 +18,11 @@ from tracker_health import (QBM_DIGEST, STALE_SECONDS, acknowledge, advance,
     port_forward_problem, private_torrent, sanitize, save_state)
 from datetime import datetime, timezone
 from host_checks import (PROGRAM_DIRS, backup_problem, backup_running, foreign_process, plex_update_problem,
-    release_update_problem)
+    release_update_problem, server_list_problem, server_list_refresh_due)
 from ipt_credit import (CreditUnavailable, fetch_required, with_stored_credentials,
     identity_map, advance_credit, fetch_account_ratio)
 import alerting
-from port_repair import decide as port_decide, repair as port_repair
+from port_repair import decide as port_decide, refresh_command, repair as port_repair
 from torrent_retirement import (advance_retirement, initial_retirement, intentional_stops, pending_stop_errors,
     retirement_paused, waiver_applies, incarnation, STOPPED)
 
@@ -255,6 +255,27 @@ try:
     if problem: findings.append(problem)
 except Exception as e:
     monitor_errors.append("backup check failed: %s" % type(e).__name__)
+# 12. gluetun's PIA server list. Its own updater hung after one run, and a stale
+# list makes every VPN reconnect fail, so the canary refreshes it weekly from
+# beside gluetun and flags it once refreshing has failed for days.
+try:
+    image, data_dir = sh("docker", "inspect", "gluetun", "--format",
+        '{{.Config.Image}} {{range .Mounts}}{{if eq .Destination "/gluetun"}}{{.Source}}{{end}}{{end}}').split()
+    list_path = os.path.join(data_dir, "servers.json")
+    written = os.path.getmtime(list_path) if os.path.exists(list_path) else None
+    if not REPORT_ONLY and server_list_refresh_due(written, monitor_state.get("server_list_refresh_at"), time.time()):
+        monitor_state["server_list_refresh_at"] = time.time()
+        try:
+            subprocess.run(refresh_command(image, data_dir), check=True, timeout=180,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            written = os.path.getmtime(list_path)
+            print("VPN server list refreshed")
+        except (subprocess.SubprocessError, OSError) as e:
+            print("VPN server list refresh failed: " + type(e).__name__)
+    problem = server_list_problem(written, time.time())
+    if problem: findings.append(problem)
+except Exception as e:
+    monitor_errors.append("VPN server list check failed: %s" % type(e).__name__)
 
 # 6-8. torrents: seeding owed to IPTorrents is being earned, cleanup keeps pace,
 # and the qBittorrent settings both depend on are still in place.

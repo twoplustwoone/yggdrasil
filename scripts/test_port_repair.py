@@ -72,5 +72,17 @@ class RepairTest(unittest.TestCase):
         self.assertLess(clock(), 620)
 
 
+class RefreshCommandTest(unittest.TestCase):
+    def test_refresh_runs_beside_gluetun_not_inside_it(self):
+        # Inside gluetun's namespace the kill switch blocks the download while the VPN is down.
+        command = pr.refresh_command("qmcgaw/gluetun@sha256:x", "/home/pi/docker-configs/gluetun")
+        self.assertEqual(command[:3], ["docker", "run", "--rm"])
+        self.assertIn("/home/pi/docker-configs/gluetun:/gluetun", command)
+        self.assertNotIn("--network", " ".join(command))
+        # PIA shrank from 525 to 378 servers; the default 0.8 ratio refused the real list.
+        self.assertEqual(command[command.index("-minratio") + 1], "0.5")
+        self.assertEqual(command[-2:], ["-providers", "private internet access"])
+
+
 if __name__ == "__main__":
     unittest.main()

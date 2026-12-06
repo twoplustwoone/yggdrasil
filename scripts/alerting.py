@@ -32,6 +32,10 @@ RULES = [
      "peers can't connect in, so seeding starves", _PORT_FIX),
     (r"qBittorrent listens on port (?P<listen>\d+) but the VPN forwards (?P<fwd>\d+)", "VPN port mismatch",
      "qBittorrent listens on {listen}, the VPN forwards {fwd}; peers can't connect in", _PORT_FIX),
+    (r"VPN server list is (?:(?P<days>\d+) days old|missing)", "VPN server list is stale", "{all}",
+     "Refresh it beside gluetun: `docker run --rm -v /home/pi/docker-configs/gluetun:/gluetun <gluetun image> "
+     "update -enduser -minratio 0.5 -providers \"private internet access\"`, then restart gluetun, then "
+     "qBittorrent."),
     (_SVC + r" unreachable: (?P<err>.*)", "{Svc} is down", "{err}",
      "`docker start {svc}`, then check `docker logs {svc}`."),
     (_SVC + r" health: (?P<msg>.*)", "{Svc} reports a problem", "{msg}", "Open {Svc} → System → Status."),

@@ -93,3 +93,26 @@ def backup_problem(result, finished, now, state="inactive", started=None):
     if result != "success":
         return "nightly config backup failed (%s, %s)" % (result, when)
     return None
+
+
+# gluetun's own server-list updater hung after one run (2026-10-30), and by Dec 6
+# every VPN reconnect cycled through dead PIA servers. The canary refreshes the
+# list weekly and flags it once refreshing has failed for days.
+SERVER_LIST_REFRESH_DAYS = 7
+SERVER_LIST_MAX_DAYS = 10
+SERVER_LIST_RETRY_HOURS = 6
+
+
+def server_list_refresh_due(written, last_attempt, now):
+    """Whether to refresh gluetun's server list now. Times are unix; `written` is its mtime."""
+    stale = written is None or now - written > SERVER_LIST_REFRESH_DAYS * 86400
+    return stale and (last_attempt is None or now - last_attempt >= SERVER_LIST_RETRY_HOURS * 3600)
+
+
+def server_list_problem(written, now):
+    if written is None:
+        return "VPN server list is missing: VPN reconnects cannot pick a server"
+    days = int((now - written) // 86400)
+    if days > SERVER_LIST_MAX_DAYS:
+        return "VPN server list is %d days old: the weekly refresh is failing" % days
+    return None

@@ -21,6 +21,9 @@ class ExplainTest(unittest.TestCase):
                                     "completion does not fix the account ratio")[0], "IPTorrents ratio below 1.0")
         self.assertEqual(al.explain("qBittorrent listens on port 1 but the VPN forwards 2: peers cannot "
                                     "connect in, so seeding starves")[0], "VPN port mismatch")
+        headline, _, fix = al.explain("VPN server list is 37 days old: the weekly refresh is failing")
+        self.assertEqual(headline, "VPN server list is stale")
+        self.assertIn("-minratio 0.5", fix)
         self.assertEqual(al.explain("IPTorrents: tracker unavailable: 3 torrent(s) affected")[0],
                          "Tracker problem: IPTorrents (tracker unavailable)")
 
