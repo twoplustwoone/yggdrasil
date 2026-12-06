@@ -67,8 +67,9 @@ class RepairTest(unittest.TestCase):
     def test_repair_gives_up_at_deadline(self):
         ran, run, check, sleep, clock = self.fakes([LOST])
         self.assertFalse(pr.repair("reconnect", run, check, sleep, clock))
-        self.assertGreaterEqual(clock(), 180)
-        self.assertLess(clock(), 200)
+        # PIA can take 8+ minutes to accept a connection (2026-10-29, 2026-12-06).
+        self.assertGreaterEqual(clock(), 600)
+        self.assertLess(clock(), 620)
 
 
 if __name__ == "__main__":

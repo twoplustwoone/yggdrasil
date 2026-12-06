@@ -10,7 +10,7 @@ that the canary alerts. Side effects are injected, so the policy is testable.
 import time
 
 COOLDOWN = 6 * 3600
-DEADLINE = {"reconnect": 180, "restart": 300}
+DEADLINE = {"reconnect": 600, "restart": 600}  # PIA can take 8+ minutes to connect
 POLL = 10
 
 _VPN = "http://127.0.0.1:8000/v1/vpn/status"
