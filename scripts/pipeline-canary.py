@@ -21,6 +21,8 @@ from host_checks import (PROGRAM_DIRS, backup_problem, backup_running, foreign_p
     release_update_problem)
 from ipt_credit import (CreditUnavailable, fetch_required, with_stored_credentials,
     identity_map, advance_credit, fetch_account_ratio)
+import alerting
+from port_repair import decide as port_decide, repair as port_repair
 from torrent_retirement import (advance_retirement, initial_retirement, intentional_stops, pending_stop_errors,
     retirement_paused, waiver_applies, incarnation, STOPPED)
 
@@ -42,6 +44,7 @@ except (OSError, ValueError, TypeError):
         state_error = "tracker monitoring state missing/corrupt; history cannot be verified"
 tracker_events = []
 retirement_events = []
+repair_notes = []
 monitor_errors = []
 STUCK_REQ_DAYS = 3     # approved but still not available
 STUCK_QUEUE_HRS = 24   # sat in the download queue this long
@@ -289,12 +292,40 @@ try:
             return sh("docker", "exec", "gluetun", "cat", "/tmp/gluetun/forwarded_port")
         except subprocess.CalledProcessError:
             return ""
+    def port_problem():
+        global op
+        try:
+            return port_forward_problem(forwarded_port(), qget("/api/v2/app/preferences").get("listen_port"))
+        except Exception:
+            try:
+                op = qbit_opener()  # a restarted qBittorrent has forgotten our session
+            except Exception:
+                pass
+            return "qBittorrent is not answering"
     problem = port_forward_problem(forwarded_port(), preferences.get("listen_port"))
     if problem:
         time.sleep(60)
-        problem = port_forward_problem(forwarded_port(), qget("/api/v2/app/preferences").get("listen_port"))
-    if problem:
+        problem = port_problem()
+    # The canary repairs a lost port itself and alerts only once repair has failed.
+    repair_state, action = port_decide(monitor_state.get("port_repair"), problem, time.time())
+    if action in ("reconnect", "restart") and not REPORT_ONLY:
+        print("VPN port forward lost; trying a VPN " + action)
+        try:
+            fixed = port_repair(action, lambda command: sh(*command), port_problem)
+        except subprocess.CalledProcessError:
+            fixed = False  # e.g. the control API refused; the next run escalates
+        print("VPN " + action + (" restored the forwarded port" if fixed else " did not restore the port"))
+        if fixed:
+            repair_state["misses"] = 0
+            repair_notes.append("Fixed the VPN port forward: %s and port %s is back"
+                                % ("reconnected the VPN" if action == "reconnect"
+                                   else "restarted gluetun, then qBittorrent", forwarded_port().split(",")[0]))
+            problem = None
+    monitor_state["port_repair"] = repair_state
+    if problem and (action == "alert" or REPORT_ONLY):
         findings.append(problem)
+    elif problem:
+        print("VPN port forward lost; held from alerts while repair runs (%s)" % action)
     torrents = qget("/api/v2/torrents/info")
     tags = {t["hash"]: {x.strip() for x in t["tags"].split(",")} for t in torrents}
     stopped = {"stoppedUP", "pausedUP"}
@@ -477,55 +508,36 @@ def heartbeat(msg, status="up"):
     except Exception as e:
         print("heartbeat FAILED: %s" % type(e).__name__)
 
-def discord(msg):
-    # Read live SQLite (including WAL) inside Kuma; copying only its DB can be stale.
-    js = """const sqlite=require('@louislam/sqlite3');
-const db=new sqlite.Database('/app/data/kuma.db',sqlite.OPEN_READONLY);
-db.get('SELECT config FROM notification WHERE id=1',(e,r)=>{
-if(e){process.exitCode=1;}else{process.stdout.write(JSON.parse(r.config).discordWebhookUrl);}db.close();});"""
-    hook = sh("docker", "exec", "uptime-kuma", "node", "-e", js)
-    if not hook.startswith("https://discord.com/api/webhooks/"):
-        raise ValueError("Discord webhook missing")
-    req = urllib.request.Request(hook, data=json.dumps({"content": msg, "allowed_mentions": {"parse": []}}).encode(),
-        headers={"Content-Type":"application/json","User-Agent":"pipeline-canary"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        return r.status
+def send(hooks, channel, messages):
+    sender = alerting.ALERTS if channel == "alerts" else alerting.FYI
+    for message in messages:
+        alerting.post(hooks[channel], sender, message)
 
-def maybe_weekly_summary(ok):
+def maybe_weekly_summary(hooks, ok):
     """Periodic proof of life. Covers BOTH this script and Kuma failing at once -
     a human notices the weekly message stopped arriving."""
-    if REPORT_ONLY:
-        return True
-    import os, time
     try:
         last = os.path.getmtime(SUMMARY_STATE)
     except OSError:
         last = 0
     if (time.time() - last) < SUMMARY_EVERY_DAYS * 86400:
-        return True
-    try:
-        discord("Weekly check-in: pipeline canary is running. " +
-                ("No issues found." if ok else "Issues reported separately."))
-        with open(SUMMARY_STATE, "w") as f:
-            f.write(str(time.time()))
-        print("weekly summary sent")
-        return True
-    except Exception as e:
-        print("weekly summary failed: %s" % type(e).__name__)
-        return False
+        return
+    send(hooks, "fyi", ["Weekly check-in: the pipeline canary is running. " +
+                        ("No issues found." if ok else "Open issues are in #alerts.")])
+    with open(SUMMARY_STATE, "w") as f:
+        f.write(str(time.time()))
+    print("weekly summary sent")
 
 now = time.time()
 signature = pipeline_signature(findings)
 pipeline_due = (signature != monitor_state.get("pipeline_signature") or
     findings and now - monitor_state.get("pipeline_sent", 0) >= 86400)
-lines = [(event_id, sanitize(body, 1400)) for event_id, body in tracker_events]
-lines.extend(retirement_events)
+open_state, new_keys, cleared = alerting.track_open(monitor_state.get("pipeline_open"), findings, now)
+# Tracker recoveries and seeding retirements are news; every other tracker event needs the user.
+alert_events = [(k, b) for k, b in tracker_events if not k.startswith("recovery:")]
+fyi_events = [(k, sanitize(b, 400)) for k, b in tracker_events if k.startswith("recovery:")] + retirement_events
 if findings:
     print("Pipeline findings:\n" + "\n".join("- " + sanitize(f) for f in findings))
-    if pipeline_due:
-        lines.extend(("pipeline", sanitize(f)) for f in findings)
-elif monitor_state.get("pipeline_signature") and signature != monitor_state["pipeline_signature"]:
-    lines.append(("pipeline", "Previous pipeline findings cleared."))
 if tracker_events:
     print("Tracker findings:\n" + "\n".join("- " + sanitize(b, 1400) for _, b in tracker_events))
 if not findings and not tracker_events:
@@ -533,28 +545,30 @@ if not findings and not tracker_events:
 
 if not REPORT_ONLY:
     delivered = True
-    # Bound messages without truncating away incidents; acknowledge each delivered batch.
-    batches, batch, length = [], [], 0
-    for event in lines:
-        if length + len(event[1]) + 3 > 1700 and batch:
-            batches.append(batch); batch, length = [], 0
-        batch.append(event); length += len(event[1]) + 3
-    if batch: batches.append(batch)
-    for batch in batches:
-        try:
-            discord("**Plex / tracker monitoring**\n" + "\n".join("- " + body for _, body in batch))
-            acknowledge(monitor_state, [k for k, _ in batch if k != "pipeline"], now)
-            for event_id,_ in batch:
+    # Each step acknowledges only what it delivered; a failure stops the rest and fails the heartbeat.
+    try:
+        hooks = alerting.webhooks(ENV_FILE)
+        if findings and pipeline_due:
+            send(hooks, "alerts", alerting.alert_messages(open_state, new_keys, now))
+        if pipeline_due:
+            monitor_state["pipeline_signature"], monitor_state["pipeline_sent"] = signature, now
+        resolved = alerting.resolved_message(cleared, now)
+        if resolved:
+            send(hooks, "fyi", [resolved])
+        monitor_state["pipeline_open"] = open_state
+        if alert_events:
+            send(hooks, "alerts", alerting.event_messages([b for _, b in alert_events]))
+            acknowledge(monitor_state, [k for k, _ in alert_events], now)
+        if repair_notes or fyi_events:
+            send(hooks, "fyi", alerting.fyi_messages(repair_notes + [b for _, b in fyi_events]))
+            acknowledge(monitor_state, [k for k, _ in fyi_events if not k.startswith("retirement:")], now)
+            for event_id, _ in fyi_events:
                 if event_id.startswith('retirement:'):
                     for h in event_id.removeprefix('retirement:').split(','):
-                        monitor_state['retirement']['torrents'][h]['notified']=now
-        except Exception as e:
-            print("Discord delivery FAILED: " + type(e).__name__)
-            delivered = False
-            break
-    if delivered and pipeline_due:
-        monitor_state["pipeline_signature"], monitor_state["pipeline_sent"] = signature, now
-    if not maybe_weekly_summary(not findings and not monitor_state["groups"]):
+                        monitor_state['retirement']['torrents'][h]['notified'] = now
+        maybe_weekly_summary(hooks, not findings and not monitor_state["groups"])
+    except Exception as e:
+        print("Discord delivery FAILED: " + type(e).__name__)
         delivered = False
     try:
         # Missing/corrupt history must stay visible until explicitly initialized.

@@ -506,14 +506,14 @@ class TrackerTests(unittest.TestCase):
             if tuple(args[0:3]) == ('docker','inspect','qbit_manage'): return b'sha256:fixture'
             if 'sed' in args: return b'fixture-key'
             if '/app/config/settings.json' in args: return b'{"main":{"apiKey":"fixture-key"}}'
-            if 'node' in args: return b'https://discord.com/api/webhooks/fixture'
             if 'python' in args:
                 log = scan_log().replace('2026-10-10 10:00:05', datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S'))
                 return json.dumps({'config':config,'log':log,'tz':'UTC'}).encode()
             raise AssertionError(args)
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            env = root/'env'; env.write_text('QBITTORRENT_USER=test\nQBITTORRENT_PASS=test\n')
+            env = root/'env'; env.write_text('QBITTORRENT_USER=test\nQBITTORRENT_PASS=test\n'
+                'DISCORD_ALERTS_WEBHOOK=https://discord.com/api/webhooks/1/a\nDISCORD_FYI_WEBHOOK=https://discord.com/api/webhooks/2/b\n')
             state = root/'state'; h.save_state(str(state), h.initial_state())
             summary = root/'summary'; summary.touch()
             environ = {'CANARY_ENV_FILE':str(env),'CANARY_TRACKER_STATE':str(state),
