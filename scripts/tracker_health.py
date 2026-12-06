@@ -402,10 +402,13 @@ def acknowledge(state, event_ids, now):
                 state["incidents"][h]["sent"] = now
 
 
+def finding_key(finding):
+    # Age text changes every run and must not make a standing finding look new.
+    return re.sub(r"\b\d+(?:\.\d+)?\s*(?:h|hours?|days?)\b", "[age]", sanitize(finding))
+
+
 def pipeline_signature(findings):
-    # Age text changes every run and must not defeat notification suppression.
-    normalized = [re.sub(r"\b\d+(?:\.\d+)?\s*(?:h|hours?|days?)\b", "[age]", sanitize(x)) for x in findings]
-    return hashlib.sha256(json.dumps(sorted(set(normalized))).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(sorted({finding_key(x) for x in findings})).encode()).hexdigest()
 
 
 def port_forward_problem(forwarded, listen_port):
