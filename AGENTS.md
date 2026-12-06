@@ -153,8 +153,11 @@ the restart tier still works.
 
 Any reconnect, whether automatic or manual, depends on gluetun's PIA server list
 (`/home/pi/docker-configs/gluetun/servers.json`). Its built-in updater hung after
-one run on 2026-10-30, and by Dec 6 a reconnect cycled through dead servers. Check
-the file's date before blaming PIA. You can't refresh it with `docker exec` while
+one run on 2026-10-30, and by Dec 6 a reconnect cycled through dead servers. The
+canary now refreshes the list when it is more than 7 days old (retrying every 6
+hours) and alerts once it is more than 10 days old. Only a restart loads the file,
+so a running gluetun keeps the list it started with. Check the file's date before
+blaming PIA. You can't refresh it with `docker exec` while
 the VPN is down, because the kill switch blocks the download. Refresh it from a
 one-off container, then restart gluetun and then qBittorrent:
 `docker run --rm -v /home/pi/docker-configs/gluetun:/gluetun <gluetun image> update -enduser -minratio 0.5 -providers "private internet access"`.
